@@ -1,0 +1,1405 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global catch-all deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        (request.auth.token.email is string && request.auth.token.email.size() >= 3)
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'jp7653758@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedSuperAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUserProfileFields(data, userId) {
+      return data.keys().hasAll([
+        'uid',
+        'email',
+        'displayName',
+        'preferredCurrency',
+        'status',
+        'monthlyBillingPaused',
+        'referralCode',
+        'creditGb',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'email',
+        'displayName',
+        'preferredCurrency',
+        'status',
+        'monthlyBillingPaused',
+        'referralCode',
+        'creditGb',
+        'twoFactorEnabled',
+        'referredByUid',
+        'referredByCode',
+        'lastClaimedReferralUid',
+        'lastTransferCode',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid == userId &&
+      data.email is string &&
+      data.email.size() >= 3 &&
+      data.email.size() <= 320 &&
+      data.displayName is string &&
+      data.displayName.size() >= 1 &&
+      data.displayName.size() <= 120 &&
+      data.preferredCurrency in ['INR', 'USD'] &&
+      data.status in ['active', 'disabled'] &&
+      data.monthlyBillingPaused is bool &&
+      (!('twoFactorEnabled' in data) || data.twoFactorEnabled is bool) &&
+      isValidId(data.referralCode) &&
+      data.referralCode.size() >= 6 &&
+      data.referralCode.size() <= 32 &&
+      data.creditGb is int &&
+      data.creditGb >= 0 &&
+      data.creditGb <= 10000 &&
+      (!('referredByUid' in data) || (isValidId(data.referredByUid) && data.referredByUid != userId)) &&
+      (!('referredByCode' in data) || (isValidId(data.referredByCode) && data.referredByCode.size() >= 6 && data.referredByCode.size() <= 32)) &&
+      (!('lastClaimedReferralUid' in data) || isValidId(data.lastClaimedReferralUid)) &&
+      (!('lastTransferCode' in data) || (isValidId(data.lastTransferCode) && data.lastTransferCode.size() >= 4 && data.lastTransferCode.size() <= 32)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return isValidUserProfileFields(data, userId) &&
+        data.uid == request.auth.uid;
+    }
+
+    function isValidAdminRole(data, adminUid) {
+      return data.keys().hasAll([
+        'uid',
+        'email',
+        'role',
+        'grantedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'email',
+        'role',
+        'grantedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid == adminUid &&
+      data.email is string &&
+      data.email.size() >= 3 &&
+      data.email.size() <= 320 &&
+      data.role in ['super_admin', 'ops_admin'] &&
+      isValidId(data.grantedByUid) &&
+      data.grantedByUid == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminPayoutConfig(data, settingId) {
+      return data.keys().hasAll([
+        'id',
+        'inrCollectionMode',
+        'inrAccountLabel',
+        'inrUpiOrAccount',
+        'beneficiaryName',
+        'usdCollectionMode',
+        'usdDestination',
+        'payoutSchedule',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'inrCollectionMode',
+        'inrAccountLabel',
+        'inrUpiOrAccount',
+        'inrIfsc',
+        'beneficiaryName',
+        'usdCollectionMode',
+        'usdDestination',
+        'payoutSchedule',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.id == settingId &&
+      data.id == 'payoutConfig' &&
+      data.inrCollectionMode in ['upi_vpa', 'bank_account', 'razorpay_merchant'] &&
+      data.inrAccountLabel is string &&
+      data.inrAccountLabel.size() >= 1 &&
+      data.inrAccountLabel.size() <= 80 &&
+      data.inrUpiOrAccount is string &&
+      data.inrUpiOrAccount.size() >= 3 &&
+      data.inrUpiOrAccount.size() <= 120 &&
+      (!('inrIfsc' in data) || (data.inrIfsc is string && data.inrIfsc.size() <= 20)) &&
+      data.beneficiaryName is string &&
+      data.beneficiaryName.size() >= 1 &&
+      data.beneficiaryName.size() <= 120 &&
+      data.usdCollectionMode in ['stripe_express', 'bank_wire'] &&
+      data.usdDestination is string &&
+      data.usdDestination.size() >= 2 &&
+      data.usdDestination.size() <= 140 &&
+      data.payoutSchedule in ['instant', 'daily_t1', 'weekly'] &&
+      isValidId(data.updatedByUid) &&
+      data.updatedByUid == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformBillingConfig(data, configId) {
+      return data.keys().hasAll([
+        'id',
+        'p2pInrPerGb',
+        'vaultInrPerGb',
+        'p2pUsdPerGb',
+        'vaultUsdPerGb',
+        'freeWelcomeGb',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'p2pInrPerGb',
+        'vaultInrPerGb',
+        'p2pUsdPerGb',
+        'vaultUsdPerGb',
+        'freeWelcomeGb',
+        'updatedByUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.id == configId &&
+      data.id == 'billing' &&
+      data.p2pInrPerGb is number &&
+      data.p2pInrPerGb >= 1 &&
+      data.p2pInrPerGb <= 10000 &&
+      data.vaultInrPerGb is number &&
+      data.vaultInrPerGb >= 1 &&
+      data.vaultInrPerGb <= 10000 &&
+      data.p2pUsdPerGb is number &&
+      data.p2pUsdPerGb >= 0.01 &&
+      data.p2pUsdPerGb <= 500 &&
+      data.vaultUsdPerGb is number &&
+      data.vaultUsdPerGb >= 0.01 &&
+      data.vaultUsdPerGb <= 500 &&
+      data.freeWelcomeGb is int &&
+      data.freeWelcomeGb >= 0 &&
+      data.freeWelcomeGb <= 100 &&
+      isValidId(data.updatedByUid) &&
+      data.updatedByUid == request.auth.uid &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminActivityLog(data, logId) {
+      return data.keys().hasAll([
+        'id',
+        'actorUid',
+        'actorEmail',
+        'category',
+        'action',
+        'targetLabel',
+        'details',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'actorUid',
+        'actorEmail',
+        'category',
+        'action',
+        'targetLabel',
+        'details',
+        'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == logId &&
+      data.id.size() >= 4 &&
+      data.id.size() <= 64 &&
+      isValidId(data.actorUid) &&
+      data.actorUid == request.auth.uid &&
+      data.actorEmail is string &&
+      data.actorEmail.size() >= 3 &&
+      data.actorEmail.size() <= 320 &&
+      data.category in ['roles', 'billing', 'credits', 'payouts', 'vault', 'security'] &&
+      data.action in [
+        'role_granted',
+        'role_updated',
+        'role_revoked',
+        'admin_password_updated',
+        'billing_rates_updated',
+        'user_credit_adjusted',
+        'payout_config_updated',
+        'vault_marked_paid',
+        'vault_marked_delivered',
+        'vault_deleted',
+        'file_security_rejection'
+      ] &&
+      data.targetLabel is string &&
+      data.targetLabel.size() >= 1 &&
+      data.targetLabel.size() <= 160 &&
+      data.details is string &&
+      data.details.size() >= 1 &&
+      data.details.size() <= 400 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data, logId) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'actorId',
+        'actorRole',
+        'actorLabel',
+        'actionType',
+        'targetRecordId',
+        'details',
+        'timestamp'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'userId',
+        'actorId',
+        'actorRole',
+        'actorLabel',
+        'actionType',
+        'targetRecordId',
+        'previousValue',
+        'updatedValue',
+        'details',
+        'timestamp'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == logId &&
+      data.id.size() >= 4 &&
+      data.id.size() <= 64 &&
+      isValidId(data.userId) &&
+      isValidId(data.actorId) &&
+      data.actorId == request.auth.uid &&
+      data.actorRole in ['super_admin', 'admin', 'user', 'system'] &&
+      data.actorLabel is string &&
+      data.actorLabel.size() >= 1 &&
+      data.actorLabel.size() <= 160 &&
+      data.actionType in [
+        'user_login',
+        'user_registered',
+        'user_created',
+        'user_deleted',
+        'user_details_updated',
+        'user_email_updated',
+        'account_status_changed',
+        'password_reset',
+        'role_changed',
+        'billing_updated',
+        'invoice_paid',
+        'billing_paused',
+        'file_uploaded',
+        'file_downloaded',
+        'transfer_deleted',
+        'file_security_rejection',
+        'payout_updated',
+        'vault_updated'
+      ] &&
+      data.targetRecordId is string &&
+      data.targetRecordId.size() >= 1 &&
+      data.targetRecordId.size() <= 160 &&
+      (!('previousValue' in data) || (data.previousValue is string && data.previousValue.size() <= 400)) &&
+      (!('updatedValue' in data) || (data.updatedValue is string && data.updatedValue.size() <= 400)) &&
+      data.details is string &&
+      data.details.size() >= 1 &&
+      data.details.size() <= 400 &&
+      data.timestamp is timestamp;
+    }
+
+    function isValidSecurityRejection(data, rejectionId) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'actorLabel',
+        'filename',
+        'fileSize',
+        'declaredType',
+        'mode',
+        'category',
+        'reason',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'userId',
+        'actorLabel',
+        'filename',
+        'fileSize',
+        'declaredType',
+        'mode',
+        'category',
+        'reason',
+        'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == rejectionId &&
+      data.id.size() >= 4 &&
+      data.id.size() <= 64 &&
+      isValidId(data.userId) &&
+      data.userId == request.auth.uid &&
+      data.actorLabel is string &&
+      data.actorLabel.size() >= 1 &&
+      data.actorLabel.size() <= 160 &&
+      data.filename is string &&
+      data.filename.size() >= 1 &&
+      data.filename.size() <= 240 &&
+      data.fileSize is int &&
+      data.fileSize >= 0 &&
+      data.declaredType is string &&
+      data.declaredType.size() <= 120 &&
+      data.mode in ['p2p', 'server'] &&
+      data.category in [
+        'prohibited_extension',
+        'magic_bytes_mismatch',
+        'renamed_executable',
+        'macro_office',
+        'script_payload',
+        'archive_threat',
+        'malware_signature',
+        'corrupted_file'
+      ] &&
+      data.reason is string &&
+      data.reason.size() >= 1 &&
+      data.reason.size() <= 400 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidMonthlyInvoice(data, userId, invoiceId) {
+      return data.keys().hasAll([
+        'id',
+        'userId',
+        'month',
+        'currency',
+        'gateway',
+        'transferCount',
+        'totalGb',
+        'amountDue',
+        'status',
+        'issuedAt',
+        'dueAt',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'userId',
+        'month',
+        'currency',
+        'gateway',
+        'transferCount',
+        'totalGb',
+        'amountDue',
+        'status',
+        'issuedAt',
+        'dueAt',
+        'paidAt',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == invoiceId &&
+      data.id.size() >= 4 &&
+      data.id.size() <= 64 &&
+      isValidId(data.userId) &&
+      data.userId == userId &&
+      data.month is string &&
+      data.month.size() == 7 &&
+      data.month.matches('^[0-9]{4}-[0-9]{2}$') &&
+      data.currency in ['INR', 'USD'] &&
+      data.gateway in ['razorpay', 'stripe'] &&
+      data.transferCount is int &&
+      data.transferCount >= 0 &&
+      data.totalGb is int &&
+      data.totalGb >= 0 &&
+      data.amountDue is number &&
+      data.amountDue >= 0 &&
+      data.status in ['open', 'paid', 'overdue', 'paused'] &&
+      data.issuedAt is timestamp &&
+      data.dueAt is timestamp &&
+      (!('paidAt' in data) || data.paidAt is timestamp) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCode(data, code) {
+      return data.keys().hasAll([
+        'code',
+        'ownerUid',
+        'referrerLabel',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'code',
+        'ownerUid',
+        'referrerLabel',
+        'createdAt'
+      ]) &&
+      isValidId(data.code) &&
+      data.code == code &&
+      data.code.size() >= 6 &&
+      data.code.size() <= 32 &&
+      isValidId(data.ownerUid) &&
+      data.ownerUid == request.auth.uid &&
+      data.referrerLabel is string &&
+      data.referrerLabel.size() >= 1 &&
+      data.referrerLabel.size() <= 80 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidReferral(data, referredUid) {
+      return data.keys().hasAll([
+        'referredUid',
+        'referredLabel',
+        'referrerUid',
+        'referralCode',
+        'creditGb',
+        'referrerClaimed',
+        'referredClaimed',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'referredUid',
+        'referredLabel',
+        'referrerUid',
+        'referralCode',
+        'creditGb',
+        'referrerClaimed',
+        'referredClaimed',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.referredUid) &&
+      data.referredUid == referredUid &&
+      data.referredLabel is string &&
+      data.referredLabel.size() >= 1 &&
+      data.referredLabel.size() <= 80 &&
+      isValidId(data.referrerUid) &&
+      data.referrerUid != data.referredUid &&
+      isValidId(data.referralCode) &&
+      data.referralCode.size() >= 6 &&
+      data.referralCode.size() <= 32 &&
+      data.creditGb is int &&
+      data.creditGb == 1 &&
+      data.referrerClaimed is bool &&
+      data.referredClaimed is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentMethod(data, userId, methodId) {
+      return data.keys().hasAll([
+        'id',
+        'ownerUid',
+        'label',
+        'region',
+        'gateway',
+        'method',
+        'detail',
+        'isDefault',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'ownerUid',
+        'label',
+        'region',
+        'gateway',
+        'method',
+        'detail',
+        'isDefault',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == methodId &&
+      data.id.size() >= 4 &&
+      data.id.size() <= 64 &&
+      isValidId(data.ownerUid) &&
+      data.ownerUid == userId &&
+      data.ownerUid == request.auth.uid &&
+      data.label is string &&
+      data.label.size() >= 1 &&
+      data.label.size() <= 60 &&
+      data.region in ['IN', 'GLOBAL'] &&
+      data.gateway in ['razorpay', 'stripe'] &&
+      data.method in ['upi', 'card', 'netbanking', 'wallet'] &&
+      data.detail is string &&
+      data.detail.size() >= 2 &&
+      data.detail.size() <= 120 &&
+      data.isDefault is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTransferHistory(data, userId, transferCode) {
+      return data.keys().hasAll([
+        'code',
+        'ownerUid',
+        'headline',
+        'fileCount',
+        'totalBytes',
+        'billedGb',
+        'mode',
+        'destination',
+        'currency',
+        'priceAmount',
+        'priceFormatted',
+        'paymentGateway',
+        'paymentMethod',
+        'payerRole',
+        'paymentStatus',
+        'status',
+        'shareUrl',
+        'expiresAt',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'code',
+        'ownerUid',
+        'headline',
+        'fileCount',
+        'totalBytes',
+        'billedGb',
+        'creditAppliedGb',
+        'mode',
+        'destination',
+        'currency',
+        'priceAmount',
+        'priceFormatted',
+        'paymentGateway',
+        'paymentMethod',
+        'payerRole',
+        'paymentStatus',
+        'invoiceId',
+        'status',
+        'shareUrl',
+        'expiresAt',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.code) &&
+      data.code == transferCode &&
+      data.code.size() >= 4 &&
+      data.code.size() <= 32 &&
+      isValidId(data.ownerUid) &&
+      data.ownerUid == userId &&
+      data.ownerUid == request.auth.uid &&
+      data.headline is string &&
+      data.headline.size() >= 1 &&
+      data.headline.size() <= 180 &&
+      data.fileCount is int &&
+      data.fileCount >= 1 &&
+      data.fileCount <= 2000 &&
+      data.totalBytes is number &&
+      data.totalBytes >= 0 &&
+      data.billedGb is int &&
+      data.billedGb >= 1 &&
+      data.billedGb <= 25000 &&
+      (!('creditAppliedGb' in data) || (data.creditAppliedGb is int && data.creditAppliedGb >= 0 && data.creditAppliedGb <= 25000)) &&
+      data.mode in ['p2p', 'server'] &&
+      data.destination is string &&
+      data.destination.size() >= 1 &&
+      data.destination.size() <= 180 &&
+      data.currency in ['INR', 'USD'] &&
+      data.priceAmount is number &&
+      data.priceAmount >= 0 &&
+      data.priceAmount <= 10000000 &&
+      data.priceFormatted is string &&
+      data.priceFormatted.size() >= 1 &&
+      data.priceFormatted.size() <= 32 &&
+      data.paymentGateway in ['razorpay', 'stripe'] &&
+      data.paymentMethod in ['upi', 'card', 'netbanking', 'wallet'] &&
+      data.payerRole in ['sender', 'receiver', 'monthly'] &&
+      data.paymentStatus in ['paid', 'pending_receiver', 'monthly_billed'] &&
+      (!('invoiceId' in data) || (isValidId(data.invoiceId) && data.invoiceId.size() <= 64)) &&
+      data.status in ['ready', 'uploading', 'streaming', 'delivered', 'deleted'] &&
+      data.shareUrl is string &&
+      data.shareUrl.size() >= 1 &&
+      data.shareUrl.size() <= 240 &&
+      data.expiresAt is timestamp &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminPortalRecord(data, adminUid) {
+      return data.keys().hasAll([
+        'adminUid',
+        'adminUniqueId',
+        'adminSlug',
+        'loginUrl',
+        'username',
+        'displayName',
+        'status',
+        'createdBySuperAdminUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'adminUid',
+        'adminUniqueId',
+        'adminSlug',
+        'loginUrl',
+        'username',
+        'displayName',
+        'status',
+        'createdBySuperAdminUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.adminUid) &&
+      data.adminUid == adminUid &&
+      data.adminUniqueId is string &&
+      data.adminUniqueId.size() >= 4 &&
+      data.adminUniqueId.size() <= 24 &&
+      data.adminUniqueId.matches('^ADM[0-9]{3,}$') &&
+      data.adminSlug is string &&
+      data.adminSlug.size() >= 4 &&
+      data.adminSlug.size() <= 64 &&
+      data.adminSlug.matches('^[a-z0-9_\\-]+$') &&
+      data.loginUrl is string &&
+      data.loginUrl.size() >= 8 &&
+      data.loginUrl.size() <= 160 &&
+      data.username is string &&
+      data.username.size() >= 3 &&
+      data.username.size() <= 64 &&
+      data.displayName is string &&
+      data.displayName.size() >= 1 &&
+      data.displayName.size() <= 80 &&
+      data.status in ['active', 'disabled'] &&
+      isValidId(data.createdBySuperAdminUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditEntry(data, logId) {
+      return data.keys().hasAll([
+        'id',
+        'adminUid',
+        'adminName',
+        'adminUniqueId',
+        'createdBySuperAdminUid',
+        'activity',
+        'date',
+        'time',
+        'status',
+        'details',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'adminUid',
+        'adminName',
+        'adminUniqueId',
+        'createdBySuperAdminUid',
+        'activity',
+        'date',
+        'time',
+        'status',
+        'details',
+        'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == logId &&
+      data.id.size() >= 4 &&
+      data.id.size() <= 64 &&
+      isValidId(data.adminUid) &&
+      data.adminName is string &&
+      data.adminName.size() >= 1 &&
+      data.adminName.size() <= 120 &&
+      data.adminUniqueId is string &&
+      data.adminUniqueId.matches('^ADM[0-9]{3,}$') &&
+      isValidId(data.createdBySuperAdminUid) &&
+      data.activity in [
+        'admin_login',
+        'logout',
+        'dashboard_access',
+        'user_creation',
+        'user_deletion',
+        'user_detail_editing',
+        'username_email_change',
+        'password_reset',
+        'file_upload_transfer',
+        'file_deletion',
+        'billing_payment_update',
+        'account_activation',
+        'permission_role_change'
+      ] &&
+      data.date is string &&
+      data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.time is string &&
+      data.time.matches('^[0-9]{2}:[0-9]{2}:[0-9]{2}$') &&
+      data.status in ['Success', 'Failed'] &&
+      data.details is string &&
+      data.details.size() >= 1 &&
+      data.details.size() <= 400 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidWorkspaceErrorEntry(data, errorId) {
+      return data.keys().hasAll([
+        'id',
+        'errorType',
+        'affectedUser',
+        'description',
+        'details',
+        'status',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'errorType',
+        'affectedUser',
+        'userId',
+        'adminUid',
+        'description',
+        'details',
+        'status',
+        'resolvedBy',
+        'createdAt',
+        'resolvedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == errorId &&
+      data.id.size() >= 4 &&
+      data.id.size() <= 64 &&
+      data.errorType in [
+        'login_failure',
+        'upload_error',
+        'download_error',
+        'security_rejection',
+        'payment_failure',
+        'database_error',
+        'user_operation_error',
+        'permission_error',
+        'server_error'
+      ] &&
+      data.affectedUser is string &&
+      data.affectedUser.size() >= 1 &&
+      data.affectedUser.size() <= 160 &&
+      (!('userId' in data) || isValidId(data.userId)) &&
+      (!('adminUid' in data) || isValidId(data.adminUid)) &&
+      data.description is string &&
+      data.description.size() >= 1 &&
+      data.description.size() <= 300 &&
+      data.details is string &&
+      data.details.size() >= 1 &&
+      data.details.size() <= 400 &&
+      data.status in ['open', 'resolved'] &&
+      (!('resolvedBy' in data) || (data.resolvedBy is string && data.resolvedBy.size() <= 120)) &&
+      data.createdAt is timestamp &&
+      (!('resolvedAt' in data) || data.resolvedAt is timestamp);
+    }
+
+    function isValidUpiPaymentRecord(data, txnRef) {
+      return data.keys().hasAll([
+        'txnRef',
+        'orderId',
+        'ownerUid',
+        'amountInr',
+        'purpose',
+        'targetId',
+        'status',
+        'expiresAt',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'txnRef',
+        'orderId',
+        'ownerUid',
+        'amountInr',
+        'purpose',
+        'targetId',
+        'status',
+        'gatewayPaymentId',
+        'expiresAt',
+        'createdAt',
+        'updatedAt',
+        'verifiedAt'
+      ]) &&
+      isValidId(data.txnRef) &&
+      data.txnRef == txnRef &&
+      data.txnRef.size() >= 6 &&
+      data.txnRef.size() <= 48 &&
+      isValidId(data.orderId) &&
+      data.orderId.size() >= 4 &&
+      data.orderId.size() <= 64 &&
+      isValidId(data.ownerUid) &&
+      data.amountInr is number &&
+      data.amountInr > 0 &&
+      data.amountInr <= 10000000 &&
+      data.purpose in ['transfer', 'invoice', 'receive_unlock'] &&
+      isValidId(data.targetId) &&
+      data.targetId.size() <= 64 &&
+      data.status in ['pending', 'successful', 'failed', 'expired'] &&
+      (!('gatewayPaymentId' in data) || (data.gatewayPaymentId is string && data.gatewayPaymentId.size() <= 80)) &&
+      data.expiresAt is timestamp &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp &&
+      (!('verifiedAt' in data) || data.verifiedAt is timestamp);
+    }
+
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(code) &&
+        isValidReferralCode(incoming(), code) &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    match /referrals/{referredUid} {
+      allow get: if isSignedIn() &&
+        isValidId(referredUid) &&
+        (resource == null || existing().referredUid == request.auth.uid || existing().referrerUid == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+        (resource.data.referrerUid == request.auth.uid || resource.data.referredUid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(referredUid) &&
+        isValidReferral(incoming(), referredUid) &&
+        incoming().referredUid == request.auth.uid &&
+        incoming().referrerUid != request.auth.uid &&
+        incoming().creditGb == 1 &&
+        incoming().referrerClaimed == false &&
+        incoming().referredClaimed == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)) &&
+        get(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)).data.ownerUid == incoming().referrerUid &&
+        existsAfter(/databases/$(database)/documents/users/$(referredUid)) &&
+        getAfter(/databases/$(database)/documents/users/$(referredUid)).data.referredByUid == incoming().referrerUid;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(referredUid) &&
+        isValidReferral(incoming(), referredUid) &&
+        existing().referrerUid == request.auth.uid &&
+        existing().referrerClaimed == false &&
+        incoming().referrerClaimed == true &&
+        incoming().referredUid == existing().referredUid &&
+        incoming().referrerUid == existing().referrerUid &&
+        incoming().referralCode == existing().referralCode &&
+        incoming().creditGb == existing().creditGb &&
+        incoming().referredClaimed == existing().referredClaimed &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['referrerClaimed', 'updatedAt']) &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastClaimedReferralUid == referredUid;
+
+      allow delete: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isBootstrappedSuperAdmin());
+      allow list: if isBootstrappedSuperAdmin();
+
+      allow create: if isBootstrappedSuperAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminRole(incoming(), adminUid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isBootstrappedSuperAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminRole(incoming(), adminUid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isBootstrappedSuperAdmin() && isValidId(adminUid);
+    }
+
+    match /adminSettings/{settingId} {
+      allow get: if isValidId(settingId) && isAdmin();
+      allow list: if isBootstrappedSuperAdmin();
+
+      allow create: if isValidId(settingId) &&
+        settingId == 'payoutConfig' &&
+        isAdmin() &&
+        isValidAdminPayoutConfig(incoming(), settingId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(settingId) &&
+        settingId == 'payoutConfig' &&
+        isAdmin() &&
+        isValidAdminPayoutConfig(incoming(), settingId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    match /platformConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'billing';
+      allow list: if false;
+
+      allow create: if isValidId(configId) &&
+        configId == 'billing' &&
+        isAdmin() &&
+        isValidPlatformBillingConfig(incoming(), configId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(configId) &&
+        configId == 'billing' &&
+        isAdmin() &&
+        isValidPlatformBillingConfig(incoming(), configId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    match /adminActivityLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isBootstrappedSuperAdmin() || (isVerifiedUser() && resource.data.actorUid == request.auth.uid);
+
+      allow create: if isValidId(logId) &&
+        isAdmin() &&
+        isValidAdminActivityLog(incoming(), logId) &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (
+        isAdmin() ||
+        resource == null ||
+        existing().userId == request.auth.uid ||
+        existing().actorId == request.auth.uid
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.userId == request.auth.uid ||
+          resource.data.actorId == request.auth.uid
+        )
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(logId) &&
+        isValidActivityLog(incoming(), logId) &&
+        incoming().timestamp == request.time &&
+        (
+          isAdmin() ||
+          (incoming().actorRole == 'user' && incoming().userId == request.auth.uid)
+        );
+
+      allow update, delete: if false;
+    }
+
+    match /securityRejections/{rejectionId} {
+      allow get: if isValidId(rejectionId) && isSignedIn() && (
+        isAdmin() ||
+        resource == null ||
+        existing().userId == request.auth.uid
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(rejectionId) &&
+        isValidSecurityRejection(incoming(), rejectionId) &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    match /adminPortals/{adminUid} {
+      allow get: if isValidId(adminUid) &&
+        isBootstrappedSuperAdmin() &&
+        (resource == null || existing().createdBySuperAdminUid == request.auth.uid);
+      allow list: if isBootstrappedSuperAdmin() &&
+        resource.data.createdBySuperAdminUid == request.auth.uid;
+
+      allow create: if isBootstrappedSuperAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminPortalRecord(incoming(), adminUid) &&
+        incoming().createdBySuperAdminUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isBootstrappedSuperAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminPortalRecord(incoming(), adminUid) &&
+        existing().createdBySuperAdminUid == request.auth.uid &&
+        incoming().createdBySuperAdminUid == existing().createdBySuperAdminUid &&
+        incoming().adminUid == existing().adminUid &&
+        incoming().adminUniqueId == existing().adminUniqueId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isBootstrappedSuperAdmin() &&
+        isValidId(adminUid) &&
+        existing().createdBySuperAdminUid == request.auth.uid;
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow get: if isValidId(logId) &&
+        isBootstrappedSuperAdmin() &&
+        (resource == null || existing().createdBySuperAdminUid == request.auth.uid);
+      allow list: if isBootstrappedSuperAdmin() &&
+        resource.data.createdBySuperAdminUid == request.auth.uid;
+
+      allow create: if isBootstrappedSuperAdmin() &&
+        isValidId(logId) &&
+        isValidAdminAuditEntry(incoming(), logId) &&
+        incoming().createdBySuperAdminUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    match /workspaceErrors/{errorId} {
+      allow get: if isValidId(errorId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(errorId) &&
+        isValidWorkspaceErrorEntry(incoming(), errorId) &&
+        incoming().createdAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(errorId) &&
+        isValidWorkspaceErrorEntry(incoming(), errorId) &&
+        existing().status == 'open' &&
+        incoming().status == 'resolved' &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedBy', 'resolvedAt']);
+
+      allow delete: if false;
+    }
+
+    match /upiTransactions/{txnRef} {
+      allow get: if isValidId(txnRef) && isSignedIn() && (
+        isAdmin() ||
+        resource == null ||
+        existing().ownerUid == request.auth.uid
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(txnRef) &&
+        isValidUpiPaymentRecord(incoming(), txnRef) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(txnRef) &&
+        isValidUpiPaymentRecord(incoming(), txnRef) &&
+        incoming().txnRef == existing().txnRef &&
+        incoming().orderId == existing().orderId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().amountInr == existing().amountInr &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().status == 'active' &&
+        incoming().monthlyBillingPaused == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)) &&
+        (
+          (!('referredByUid' in incoming()) && !('referredByCode' in incoming()) && incoming().creditGb == 0) ||
+          (
+            'referredByUid' in incoming() &&
+            'referredByCode' in incoming() &&
+            incoming().referredByUid != userId &&
+            incoming().creditGb == 1 &&
+            existsAfter(/databases/$(database)/documents/referrals/$(userId)) &&
+            getAfter(/databases/$(database)/documents/referrals/$(userId)).data.referrerUid == incoming().referredByUid &&
+            getAfter(/databases/$(database)/documents/referrals/$(userId)).data.referralCode == incoming().referredByCode
+          )
+        );
+
+      allow update: if (
+        isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().status == existing().status &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Normal profile sync (name, email, currency, 2FA flag)
+          (
+            incoming().referralCode == existing().referralCode &&
+            incoming().creditGb == existing().creditGb &&
+            incoming().monthlyBillingPaused == existing().monthlyBillingPaused &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'email',
+              'displayName',
+              'preferredCurrency',
+              'twoFactorEnabled',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Claim +1 GB reward from an unclaimed referral record
+          (
+            incoming().referralCode == existing().referralCode &&
+            incoming().creditGb == existing().creditGb + 1 &&
+            incoming().monthlyBillingPaused == existing().monthlyBillingPaused &&
+            'lastClaimedReferralUid' in incoming() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'creditGb',
+              'lastClaimedReferralUid',
+              'updatedAt'
+            ]) &&
+            get(/databases/$(database)/documents/referrals/$(incoming().lastClaimedReferralUid)).data.referrerUid == userId &&
+            get(/databases/$(database)/documents/referrals/$(incoming().lastClaimedReferralUid)).data.referrerClaimed == false &&
+            getAfter(/databases/$(database)/documents/referrals/$(incoming().lastClaimedReferralUid)).data.referrerClaimed == true
+          ) ||
+          // Action 3: Redeem transfer credit atomically with a new transfer record
+          (
+            existing().creditGb >= 1 &&
+            incoming().creditGb >= 0 &&
+            incoming().creditGb < existing().creditGb &&
+            incoming().referralCode == existing().referralCode &&
+            incoming().monthlyBillingPaused == existing().monthlyBillingPaused &&
+            'lastTransferCode' in incoming() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'creditGb',
+              'lastTransferCode',
+              'updatedAt'
+            ]) &&
+            existsAfter(/databases/$(database)/documents/users/$(userId)/transfers/$(incoming().lastTransferCode))
+          )
+        )
+      ) || (
+        isAdmin() &&
+        isValidId(userId) &&
+        isValidUserProfileFields(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'email',
+          'displayName',
+          'status',
+          'monthlyBillingPaused',
+          'creditGb',
+          'updatedAt'
+        ])
+      );
+
+      allow delete: if false;
+
+      match /paymentMethods/{methodId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(methodId) &&
+          isOwner(userId) &&
+          (resource == null || existing().ownerUid == request.auth.uid);
+
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerUid == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(methodId) &&
+          isOwner(userId) &&
+          isValidPaymentMethod(incoming(), userId, methodId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(methodId) &&
+          isOwner(userId) &&
+          isValidPaymentMethod(incoming(), userId, methodId) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'isDefault',
+            'label',
+            'detail',
+            'updatedAt'
+          ]) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(methodId) &&
+          isOwner(userId) &&
+          existing().ownerUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+      }
+
+      match /invoices/{invoiceId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(invoiceId) &&
+          (isOwner(userId) || isAdmin());
+
+        allow list: if isSignedIn() && (
+          (isOwner(userId) && resource.data.userId == request.auth.uid) ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(invoiceId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidMonthlyInvoice(incoming(), userId, invoiceId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(invoiceId) &&
+          isValidMonthlyInvoice(incoming(), userId, invoiceId) &&
+          incoming().userId == existing().userId &&
+          incoming().id == existing().id &&
+          incoming().month == existing().month &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (
+              isOwner(userId) &&
+              incoming().status == 'paid' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paidAt', 'updatedAt'])
+            ) ||
+            (
+              isAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'transferCount',
+                'totalGb',
+                'amountDue',
+                'status',
+                'paidAt',
+                'updatedAt'
+              ])
+            )
+          ) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if false;
+      }
+
+      match /transfers/{transferCode} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(transferCode) &&
+          (isOwner(userId) || isAdmin());
+
+        allow list: if isSignedIn() && (
+          (isOwner(userId) && resource.data.ownerUid == request.auth.uid) ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(transferCode) &&
+          isOwner(userId) &&
+          isValidTransferHistory(incoming(), userId, transferCode) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(transferCode) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidTransferHistory(incoming(), userId, transferCode) &&
+          existing().status != 'deleted' &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().code == existing().code &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentGateway', 'paymentMethod', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['destination', 'updatedAt'])
+          ) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(transferCode) &&
+          (isOwner(userId) || isAdmin()) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+      }
+    }
+  }
+}

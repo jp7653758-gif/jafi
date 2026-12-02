@@ -1,0 +1,1173 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user account registered with email and password, tracking currency preference, referral code, GB credits, account status, and monthly billing status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "User account UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Registered user email address.",
+          "maxLength": 320
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in dashboard.",
+          "maxLength": 120
+        },
+        "preferredCurrency": {
+          "type": "string",
+          "enum": ["INR", "USD"],
+          "description": "Preferred checkout currency (INR for Razorpay, USD for Stripe)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "disabled"],
+          "description": "Account activation status controlled by Admin or Super Admin."
+        },
+        "monthlyBillingPaused": {
+          "type": "boolean",
+          "description": "True when an unpaid monthly invoice exceeds the 10-day payment window."
+        },
+        "twoFactorEnabled": {
+          "type": "boolean",
+          "description": "True when user has enabled TOTP-based Two-Factor Authentication."
+        },
+        "referralCode": {
+          "type": "string",
+          "description": "Unique shareable referral code owned by this user.",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creditGb": {
+          "type": "integer",
+          "description": "Available free transfer credit in gigabytes earned from referrals or granted by admin."
+        },
+        "referredByUid": {
+          "type": "string",
+          "description": "Optional UID of the user who referred this account at sign-up.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredByCode": {
+          "type": "string",
+          "description": "Optional referral code used at sign-up.",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastClaimedReferralUid": {
+          "type": "string",
+          "description": "UID of the latest referral document claimed for +1 GB credit.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastTransferCode": {
+          "type": "string",
+          "description": "Code of the latest transfer that redeemed referral GB credit.",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "preferredCurrency",
+        "status",
+        "monthlyBillingPaused",
+        "referralCode",
+        "creditGb",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralCodeRecord": {
+      "title": "Referral Code Lookup",
+      "description": "Immutable mapping from a shareable referral code to its owner UID without exposing email PII.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Unique referral code.",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Owner UID of the referrer.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerLabel": {
+          "type": "string",
+          "description": "Non-PII display label for the referrer.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["code", "ownerUid", "referrerLabel", "createdAt"]
+    },
+    "ReferralRecord": {
+      "title": "Referral Redemption Record",
+      "description": "One-per-account referral redemption tracking 1 GB welcome credit.",
+      "type": "object",
+      "properties": {
+        "referredUid": {
+          "type": "string",
+          "description": "UID of the referred new user (also the document ID).",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referredLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "referrerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creditGb": {
+          "type": "integer"
+        },
+        "referrerClaimed": {
+          "type": "boolean"
+        },
+        "referredClaimed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "referredUid",
+        "referredLabel",
+        "referrerUid",
+        "referralCode",
+        "creditGb",
+        "referrerClaimed",
+        "referredClaimed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentMethodRecord": {
+      "title": "Saved Payment Method",
+      "description": "Owner-scoped saved payment method (UPI, Card, NetBanking, or Wallet) for fast checkout.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "region": {
+          "type": "string",
+          "enum": ["IN", "GLOBAL"]
+        },
+        "gateway": {
+          "type": "string",
+          "enum": ["razorpay", "stripe"]
+        },
+        "method": {
+          "type": "string",
+          "enum": ["upi", "card", "netbanking", "wallet"]
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "label",
+        "region",
+        "gateway",
+        "method",
+        "detail",
+        "isDefault",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TransferHistoryRecord": {
+      "title": "Transfer History Record",
+      "description": "Persisted transfer record showing file size, upload and expiry dates, destination, payment status, billing type, and cost.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "fileCount": {
+          "type": "integer"
+        },
+        "totalBytes": {
+          "type": "number"
+        },
+        "billedGb": {
+          "type": "integer"
+        },
+        "creditAppliedGb": {
+          "type": "integer"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["p2p", "server"]
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD"]
+        },
+        "priceAmount": {
+          "type": "number"
+        },
+        "priceFormatted": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "paymentGateway": {
+          "type": "string",
+          "enum": ["razorpay", "stripe"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["upi", "card", "netbanking", "wallet"]
+        },
+        "payerRole": {
+          "type": "string",
+          "enum": ["sender", "receiver", "monthly"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["paid", "pending_receiver", "monthly_billed"]
+        },
+        "invoiceId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ready", "uploading", "streaming", "delivered", "deleted"]
+        },
+        "shareUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "ownerUid",
+        "headline",
+        "fileCount",
+        "totalBytes",
+        "billedGb",
+        "mode",
+        "destination",
+        "currency",
+        "priceAmount",
+        "priceFormatted",
+        "paymentGateway",
+        "paymentMethod",
+        "payerRole",
+        "paymentStatus",
+        "status",
+        "shareUrl",
+        "expiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonthlyInvoiceRecord": {
+      "title": "Monthly Billing Invoice",
+      "description": "Monthly invoice generated for registered users with a 10-day payment window before monthly billing pauses.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "month": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD"]
+        },
+        "gateway": {
+          "type": "string",
+          "enum": ["razorpay", "stripe"]
+        },
+        "transferCount": {
+          "type": "integer"
+        },
+        "totalGb": {
+          "type": "integer"
+        },
+        "amountDue": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "paid", "overdue", "paused"]
+        },
+        "issuedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "dueAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "paidAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "month",
+        "currency",
+        "gateway",
+        "transferCount",
+        "totalGb",
+        "amountDue",
+        "status",
+        "issuedAt",
+        "dueAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLogRecord": {
+      "title": "Immutable Activity Log",
+      "description": "Reusable ActivityLogger audit record tracking user, admin, super admin, security rejection, and billing events.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["super_admin", "admin", "user", "system"]
+        },
+        "actorLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "user_login",
+            "user_registered",
+            "user_created",
+            "user_deleted",
+            "user_details_updated",
+            "user_email_updated",
+            "account_status_changed",
+            "password_reset",
+            "role_changed",
+            "billing_updated",
+            "invoice_paid",
+            "billing_paused",
+            "file_uploaded",
+            "file_downloaded",
+            "transfer_deleted",
+            "file_security_rejection",
+            "payout_updated",
+            "vault_updated"
+          ]
+        },
+        "targetRecordId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "previousValue": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "updatedValue": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "actorId",
+        "actorRole",
+        "actorLabel",
+        "actionType",
+        "targetRecordId",
+        "details",
+        "timestamp"
+      ]
+    },
+    "SecurityRejectionRecord": {
+      "title": "Blocked File Security Attempt",
+      "description": "Immutable record of files blocked by browser or server security scanning.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "fileSize": {
+          "type": "integer"
+        },
+        "declaredType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["p2p", "server"]
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "prohibited_extension",
+            "magic_bytes_mismatch",
+            "renamed_executable",
+            "macro_office",
+            "script_payload",
+            "archive_threat",
+            "malware_signature",
+            "corrupted_file"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "actorLabel",
+        "filename",
+        "fileSize",
+        "declaredType",
+        "mode",
+        "category",
+        "reason",
+        "createdAt"
+      ]
+    },
+    "AdminRoleRecord": {
+      "title": "Super Admin Role Assignment",
+      "description": "Delegated admin authorization record managed strictly by the Super Admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 320
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "ops_admin"]
+        },
+        "grantedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "grantedByUid", "createdAt", "updatedAt"]
+    },
+    "AdminPayoutConfig": {
+      "title": "Client Payment Receiving Configuration",
+      "description": "Admin and Super Admin settlement destination configuration.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["payoutConfig"]
+        },
+        "inrCollectionMode": {
+          "type": "string",
+          "enum": ["upi_vpa", "bank_account", "razorpay_merchant"]
+        },
+        "inrAccountLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "inrUpiOrAccount": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "inrIfsc": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "beneficiaryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "usdCollectionMode": {
+          "type": "string",
+          "enum": ["stripe_express", "bank_wire"]
+        },
+        "usdDestination": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "payoutSchedule": {
+          "type": "string",
+          "enum": ["instant", "daily_t1", "weekly"]
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "inrCollectionMode",
+        "inrAccountLabel",
+        "inrUpiOrAccount",
+        "beneficiaryName",
+        "usdCollectionMode",
+        "usdDestination",
+        "payoutSchedule",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlatformBillingConfig": {
+      "title": "Platform Per-GB Rate Configuration",
+      "description": "Public pay-per-GB pricing rates managed by Super Admin and authorized Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["billing"]
+        },
+        "p2pInrPerGb": { "type": "number" },
+        "vaultInrPerGb": { "type": "number" },
+        "p2pUsdPerGb": { "type": "number" },
+        "vaultUsdPerGb": { "type": "number" },
+        "freeWelcomeGb": { "type": "integer" },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "p2pInrPerGb",
+        "vaultInrPerGb",
+        "p2pUsdPerGb",
+        "vaultUsdPerGb",
+        "freeWelcomeGb",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminActivityLogRecord": {
+      "title": "Admin Activity Log Entry",
+      "description": "Immutable append-only audit trail recording administrative actions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 320
+        },
+        "category": {
+          "type": "string",
+          "enum": ["roles", "billing", "credits", "payouts", "vault", "security"]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "role_granted",
+            "role_updated",
+            "role_revoked",
+            "admin_password_updated",
+            "billing_rates_updated",
+            "user_credit_adjusted",
+            "payout_config_updated",
+            "vault_marked_paid",
+            "vault_marked_delivered",
+            "vault_deleted",
+            "file_security_rejection"
+          ]
+        },
+        "targetLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "actorUid",
+        "actorEmail",
+        "category",
+        "action",
+        "targetLabel",
+        "details",
+        "createdAt"
+      ]
+    },
+    "AdminPortalRecord": {
+      "title": "Admin Portal Assignment",
+      "description": "Assigned per-admin portal URL slug and private Unique Admin ID visible only to the creating Super Admin.",
+      "type": "object",
+      "properties": {
+        "adminUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminUniqueId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^ADM[0-9]{3,}$"
+        },
+        "adminSlug": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "loginUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 160
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "disabled"]
+        },
+        "createdBySuperAdminUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "adminUid",
+        "adminUniqueId",
+        "adminSlug",
+        "loginUrl",
+        "username",
+        "displayName",
+        "status",
+        "createdBySuperAdminUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminAuditEntry": {
+      "title": "Admin Detailed Activity Audit",
+      "description": "Immutable Super Admin activity log entry recording admin actions with unique ID and status.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "adminUniqueId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^ADM[0-9]{3,}$"
+        },
+        "createdBySuperAdminUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activity": {
+          "type": "string",
+          "enum": [
+            "admin_login",
+            "logout",
+            "dashboard_access",
+            "user_creation",
+            "user_deletion",
+            "user_detail_editing",
+            "username_email_change",
+            "password_reset",
+            "file_upload_transfer",
+            "file_deletion",
+            "billing_payment_update",
+            "account_activation",
+            "permission_role_change"
+          ]
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "time": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[0-9]{2}:[0-9]{2}:[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Success", "Failed"]
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "adminUid",
+        "adminName",
+        "adminUniqueId",
+        "createdBySuperAdminUid",
+        "activity",
+        "date",
+        "time",
+        "status",
+        "details",
+        "createdAt"
+      ]
+    },
+    "WorkspaceErrorEntry": {
+      "title": "Workspace Error Monitoring Record",
+      "description": "Sanitized operational error entry captured for Admin and Super Admin troubleshooting.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "errorType": {
+          "type": "string",
+          "enum": [
+            "login_failure",
+            "upload_error",
+            "download_error",
+            "security_rejection",
+            "payment_failure",
+            "database_error",
+            "user_operation_error",
+            "permission_error",
+            "server_error"
+          ]
+        },
+        "affectedUser": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved"]
+        },
+        "resolvedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "resolvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "errorType",
+        "affectedUser",
+        "description",
+        "details",
+        "status",
+        "createdAt"
+      ]
+    },
+    "UpiPaymentRecord": {
+      "title": "UPI QR Payment Transaction",
+      "description": "Dynamic UPI QR transaction with server-verified gateway settlement status.",
+      "type": "object",
+      "properties": {
+        "txnRef": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amountInr": { "type": "number" },
+        "purpose": {
+          "type": "string",
+          "enum": ["transfer", "invoice", "receive_unlock"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "successful", "failed", "expired"]
+        },
+        "gatewayPaymentId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "verifiedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "txnRef",
+        "orderId",
+        "ownerUid",
+        "amountInr",
+        "purpose",
+        "targetId",
+        "status",
+        "expiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile containing email, currency preference, status, monthly billing state, 2FA flag, referral code, and available GB credits."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeRecord" },
+      "description": "Immutable non-PII referral code mapping."
+    },
+    "/referrals/{referredUid}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "One-per-user referral redemption ledger."
+    },
+    "/users/{userId}/paymentMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethodRecord" },
+      "description": "Owner-scoped saved checkout payment methods."
+    },
+    "/users/{userId}/transfers/{transferCode}": {
+      "schema": { "$ref": "#/entities/TransferHistoryRecord" },
+      "description": "Owner-scoped Transfer History records storing file size, upload and expiry dates, billing status, and cost."
+    },
+    "/users/{userId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/MonthlyInvoiceRecord" },
+      "description": "Owner-scoped monthly billing invoices with 10-day payment period."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLogRecord" },
+      "description": "Immutable audit log of user, security, admin, and super admin events."
+    },
+    "/securityRejections/{rejectionId}": {
+      "schema": { "$ref": "#/entities/SecurityRejectionRecord" },
+      "description": "Immutable log of blocked malicious, executable, macro, or unsupported file attempts."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRoleRecord" },
+      "description": "Super Admin delegated role registry."
+    },
+    "/adminSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AdminPayoutConfig" },
+      "description": "Admin-only receiving account and payout configuration."
+    },
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformBillingConfig" },
+      "description": "Pay-per-GB platform rates writable only by Admin or Super Admin."
+    },
+    "/adminActivityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminActivityLogRecord" },
+      "description": "Immutable audit trail of actions performed by administrators."
+    },
+    "/adminPortals/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminPortalRecord" },
+      "description": "Assigned per-admin portal login URL and creator-scoped Admin Unique ID."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditEntry" },
+      "description": "Creator-scoped immutable Super Admin audit trail of Admin activities."
+    },
+    "/workspaceErrors/{errorId}": {
+      "schema": { "$ref": "#/entities/WorkspaceErrorEntry" },
+      "description": "Sanitized error monitoring ledger readable and resolvable by Admins and Super Admin."
+    },
+    "/upiTransactions/{txnRef}": {
+      "schema": { "$ref": "#/entities/UpiPaymentRecord" },
+      "description": "Owner-scoped dynamic UPI QR payment records verified via gateway."
+    }
+  }
+}

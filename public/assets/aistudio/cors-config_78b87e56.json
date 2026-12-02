@@ -1,0 +1,20 @@
+[
+  {
+    "origin": [
+      "https://file.jalpi.com",
+      "https://www.file.jalpi.com",
+      "https://ais-pre-hlxryoctdwerdkz2qlpxew-831992995045.asia-southeast1.run.app",
+      "http://localhost:3000"
+    ],
+    "method": ["GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS"],
+    "responseHeader": [
+      "Content-Type",
+      "Content-Length",
+      "Content-Range",
+      "Content-Disposition",
+      "Authorization",
+      "x-goog-resumable"
+    ],
+    "maxAgeSeconds": 86400
+  }
+]

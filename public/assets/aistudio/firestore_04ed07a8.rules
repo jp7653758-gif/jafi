@@ -1,0 +1,541 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global catch-all deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        ('firebase' in request.auth.token &&
+         request.auth.token.firebase.sign_in_provider == 'phone' &&
+         request.auth.token.phone_number is string &&
+         request.auth.token.phone_number.size() >= 6)
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid',
+        'displayName',
+        'preferredCurrency',
+        'referralCode',
+        'creditGb',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'email',
+        'phoneNumber',
+        'displayName',
+        'photoURL',
+        'preferredCurrency',
+        'referralCode',
+        'creditGb',
+        'referredByUid',
+        'referredByCode',
+        'lastClaimedReferralUid',
+        'lastTransferCode',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      ('email' in data || 'phoneNumber' in data) &&
+      isValidId(data.uid) &&
+      data.uid == userId &&
+      data.uid == request.auth.uid &&
+      (!('email' in data) || (data.email is string && data.email.size() >= 3 && data.email.size() <= 320)) &&
+      (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() >= 6 && data.phoneNumber.size() <= 32)) &&
+      data.displayName is string &&
+      data.displayName.size() >= 1 &&
+      data.displayName.size() <= 120 &&
+      (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+      data.preferredCurrency in ['INR', 'USD'] &&
+      isValidId(data.referralCode) &&
+      data.referralCode.size() >= 6 &&
+      data.referralCode.size() <= 32 &&
+      data.creditGb is int &&
+      data.creditGb >= 0 &&
+      data.creditGb <= 10000 &&
+      (!('referredByUid' in data) || (isValidId(data.referredByUid) && data.referredByUid != userId)) &&
+      (!('referredByCode' in data) || (isValidId(data.referredByCode) && data.referredByCode.size() >= 6 && data.referredByCode.size() <= 32)) &&
+      (!('lastClaimedReferralUid' in data) || isValidId(data.lastClaimedReferralUid)) &&
+      (!('lastTransferCode' in data) || (isValidId(data.lastTransferCode) && data.lastTransferCode.size() >= 4 && data.lastTransferCode.size() <= 32)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCode(data, code) {
+      return data.keys().hasAll([
+        'code',
+        'ownerUid',
+        'referrerLabel',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'code',
+        'ownerUid',
+        'referrerLabel',
+        'createdAt'
+      ]) &&
+      isValidId(data.code) &&
+      data.code == code &&
+      data.code.size() >= 6 &&
+      data.code.size() <= 32 &&
+      isValidId(data.ownerUid) &&
+      data.ownerUid == request.auth.uid &&
+      data.referrerLabel is string &&
+      data.referrerLabel.size() >= 1 &&
+      data.referrerLabel.size() <= 80 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidReferral(data, referredUid) {
+      return data.keys().hasAll([
+        'referredUid',
+        'referredLabel',
+        'referrerUid',
+        'referralCode',
+        'creditGb',
+        'referrerClaimed',
+        'referredClaimed',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'referredUid',
+        'referredLabel',
+        'referrerUid',
+        'referralCode',
+        'creditGb',
+        'referrerClaimed',
+        'referredClaimed',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.referredUid) &&
+      data.referredUid == referredUid &&
+      data.referredLabel is string &&
+      data.referredLabel.size() >= 1 &&
+      data.referredLabel.size() <= 80 &&
+      isValidId(data.referrerUid) &&
+      data.referrerUid != data.referredUid &&
+      isValidId(data.referralCode) &&
+      data.referralCode.size() >= 6 &&
+      data.referralCode.size() <= 32 &&
+      data.creditGb is int &&
+      data.creditGb == 1 &&
+      data.referrerClaimed is bool &&
+      data.referredClaimed is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentMethod(data, userId, methodId) {
+      return data.keys().hasAll([
+        'id',
+        'ownerUid',
+        'label',
+        'region',
+        'gateway',
+        'method',
+        'detail',
+        'isDefault',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'ownerUid',
+        'label',
+        'region',
+        'gateway',
+        'method',
+        'detail',
+        'isDefault',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == methodId &&
+      data.id.size() >= 4 &&
+      data.id.size() <= 64 &&
+      isValidId(data.ownerUid) &&
+      data.ownerUid == userId &&
+      data.ownerUid == request.auth.uid &&
+      data.label is string &&
+      data.label.size() >= 1 &&
+      data.label.size() <= 60 &&
+      data.region in ['IN', 'GLOBAL'] &&
+      data.gateway in ['razorpay', 'stripe'] &&
+      data.method in ['upi', 'card', 'netbanking', 'wallet'] &&
+      data.detail is string &&
+      data.detail.size() >= 2 &&
+      data.detail.size() <= 120 &&
+      data.isDefault is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTransferHistory(data, userId, transferCode) {
+      return data.keys().hasAll([
+        'code',
+        'ownerUid',
+        'headline',
+        'fileCount',
+        'totalBytes',
+        'billedGb',
+        'mode',
+        'destination',
+        'currency',
+        'priceAmount',
+        'priceFormatted',
+        'paymentGateway',
+        'paymentMethod',
+        'payerRole',
+        'paymentStatus',
+        'status',
+        'shareUrl',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'code',
+        'ownerUid',
+        'headline',
+        'fileCount',
+        'totalBytes',
+        'billedGb',
+        'creditAppliedGb',
+        'mode',
+        'destination',
+        'currency',
+        'priceAmount',
+        'priceFormatted',
+        'paymentGateway',
+        'paymentMethod',
+        'payerRole',
+        'paymentStatus',
+        'status',
+        'shareUrl',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.code) &&
+      data.code == transferCode &&
+      data.code.size() >= 4 &&
+      data.code.size() <= 32 &&
+      isValidId(data.ownerUid) &&
+      data.ownerUid == userId &&
+      data.ownerUid == request.auth.uid &&
+      data.headline is string &&
+      data.headline.size() >= 1 &&
+      data.headline.size() <= 180 &&
+      data.fileCount is int &&
+      data.fileCount >= 1 &&
+      data.fileCount <= 100000 &&
+      data.totalBytes is number &&
+      data.totalBytes >= 0 &&
+      data.billedGb is int &&
+      data.billedGb >= 1 &&
+      data.billedGb <= 25000 &&
+      (!('creditAppliedGb' in data) || (data.creditAppliedGb is int && data.creditAppliedGb >= 0 && data.creditAppliedGb <= 25000)) &&
+      data.mode in ['p2p', 'server'] &&
+      data.destination is string &&
+      data.destination.size() >= 1 &&
+      data.destination.size() <= 180 &&
+      data.currency in ['INR', 'USD'] &&
+      data.priceAmount is number &&
+      data.priceAmount >= 0 &&
+      data.priceAmount <= 10000000 &&
+      data.priceFormatted is string &&
+      data.priceFormatted.size() >= 1 &&
+      data.priceFormatted.size() <= 32 &&
+      data.paymentGateway in ['razorpay', 'stripe'] &&
+      data.paymentMethod in ['upi', 'card', 'netbanking', 'wallet'] &&
+      data.payerRole in ['sender', 'receiver'] &&
+      data.paymentStatus in ['paid', 'pending_receiver'] &&
+      data.status in ['ready', 'uploading', 'streaming', 'delivered', 'deleted'] &&
+      data.shareUrl is string &&
+      data.shareUrl.size() >= 1 &&
+      data.shareUrl.size() <= 240 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(code) &&
+        isValidReferralCode(incoming(), code) &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    match /referrals/{referredUid} {
+      allow get: if isSignedIn() &&
+        isValidId(referredUid) &&
+        (resource == null || existing().referredUid == request.auth.uid || existing().referrerUid == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+        (resource.data.referrerUid == request.auth.uid || resource.data.referredUid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(referredUid) &&
+        isValidReferral(incoming(), referredUid) &&
+        incoming().referredUid == request.auth.uid &&
+        incoming().referrerUid != request.auth.uid &&
+        incoming().creditGb == 1 &&
+        incoming().referrerClaimed == false &&
+        incoming().referredClaimed == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)) &&
+        get(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)).data.ownerUid == incoming().referrerUid &&
+        existsAfter(/databases/$(database)/documents/users/$(referredUid)) &&
+        getAfter(/databases/$(database)/documents/users/$(referredUid)).data.referredByUid == incoming().referrerUid;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(referredUid) &&
+        isValidReferral(incoming(), referredUid) &&
+        existing().referrerUid == request.auth.uid &&
+        existing().referrerClaimed == false &&
+        incoming().referrerClaimed == true &&
+        incoming().referredUid == existing().referredUid &&
+        incoming().referrerUid == existing().referrerUid &&
+        incoming().referralCode == existing().referralCode &&
+        incoming().creditGb == existing().creditGb &&
+        incoming().referredClaimed == existing().referredClaimed &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['referrerClaimed', 'updatedAt']) &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastClaimedReferralUid == referredUid;
+
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)) &&
+        (
+          (!('referredByUid' in incoming()) && !('referredByCode' in incoming()) && incoming().creditGb == 0) ||
+          (
+            'referredByUid' in incoming() &&
+            'referredByCode' in incoming() &&
+            incoming().referredByUid != userId &&
+            incoming().creditGb == 1 &&
+            existsAfter(/databases/$(database)/documents/referrals/$(userId)) &&
+            getAfter(/databases/$(database)/documents/referrals/$(userId)).data.referrerUid == incoming().referredByUid &&
+            getAfter(/databases/$(database)/documents/referrals/$(userId)).data.referralCode == incoming().referredByCode
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Normal profile sync
+          (
+            'referralCode' in existing() &&
+            'creditGb' in existing() &&
+            incoming().referralCode == existing().referralCode &&
+            incoming().creditGb == existing().creditGb &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'email',
+              'phoneNumber',
+              'displayName',
+              'photoURL',
+              'preferredCurrency',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Legacy profile migration to add referralCode and creditGb: 0
+          (
+            !('referralCode' in existing()) &&
+            !('creditGb' in existing()) &&
+            incoming().creditGb == 0 &&
+            !('referredByUid' in incoming()) &&
+            !('referredByCode' in incoming()) &&
+            existsAfter(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'email',
+              'phoneNumber',
+              'displayName',
+              'photoURL',
+              'preferredCurrency',
+              'referralCode',
+              'creditGb',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 3: Claim +1 GB reward from an unclaimed referral record
+          (
+            'referralCode' in existing() &&
+            'creditGb' in existing() &&
+            incoming().referralCode == existing().referralCode &&
+            incoming().creditGb == existing().creditGb + 1 &&
+            'lastClaimedReferralUid' in incoming() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'creditGb',
+              'lastClaimedReferralUid',
+              'updatedAt'
+            ]) &&
+            get(/databases/$(database)/documents/referrals/$(incoming().lastClaimedReferralUid)).data.referrerUid == userId &&
+            get(/databases/$(database)/documents/referrals/$(incoming().lastClaimedReferralUid)).data.referrerClaimed == false &&
+            getAfter(/databases/$(database)/documents/referrals/$(incoming().lastClaimedReferralUid)).data.referrerClaimed == true
+          ) ||
+          // Action 4: Redeem transfer credit atomically with a new transfer record
+          (
+            'referralCode' in existing() &&
+            'creditGb' in existing() &&
+            existing().creditGb >= 1 &&
+            incoming().creditGb >= 0 &&
+            incoming().creditGb < existing().creditGb &&
+            incoming().referralCode == existing().referralCode &&
+            'lastTransferCode' in incoming() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'creditGb',
+              'lastTransferCode',
+              'updatedAt'
+            ]) &&
+            existsAfter(/databases/$(database)/documents/users/$(userId)/transfers/$(incoming().lastTransferCode))
+          )
+        );
+
+      allow delete: if false;
+
+      match /paymentMethods/{methodId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(methodId) &&
+          isOwner(userId) &&
+          (resource == null || existing().ownerUid == request.auth.uid);
+
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerUid == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(methodId) &&
+          isOwner(userId) &&
+          isValidPaymentMethod(incoming(), userId, methodId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(methodId) &&
+          isOwner(userId) &&
+          isValidPaymentMethod(incoming(), userId, methodId) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'isDefault',
+            'label',
+            'detail',
+            'updatedAt'
+          ]) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(methodId) &&
+          isOwner(userId) &&
+          existing().ownerUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+      }
+
+      match /transfers/{transferCode} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(transferCode) &&
+          isOwner(userId) &&
+          (resource == null || existing().ownerUid == request.auth.uid);
+
+        allow list: if isSignedIn() &&
+          isOwner(userId) &&
+          resource.data.ownerUid == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(transferCode) &&
+          isOwner(userId) &&
+          isValidTransferHistory(incoming(), userId, transferCode) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(transferCode) &&
+          isOwner(userId) &&
+          isValidTransferHistory(incoming(), userId, transferCode) &&
+          existing().status != 'deleted' &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().code == existing().code &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentGateway', 'paymentMethod', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['destination', 'updatedAt'])
+          ) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(transferCode) &&
+          isOwner(userId) &&
+          existing().ownerUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+      }
+    }
+  }
+}
